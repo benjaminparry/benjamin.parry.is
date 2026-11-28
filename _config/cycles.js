@@ -116,7 +116,52 @@ export function sectionItems(section, all, range, inputDir = "source") {
   return out.sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
 }
 
-export function buildCycle({ current, all, settings }) {
+// ---- Items that are not posts on this site ------------------------------------------------------------------
+// A section with `data: "readwise"` takes its items from that list in the data cascade ({{ readwise }}) instead of from
+// folders of posts. Each entry needs a title and url, and a date (`readAt`, or whatever `dateOf` returns).
+//   dateOf   (entry) => date           which date puts it in a cycle
+//   note     (entry) => text           shown after the link
+//   dedupe   false to keep an entry even when you have your own link post (bookmarkOf) for the same page
+
+// "http://www.Example.com/a/?utm_source=x&id=2#top" and "https://example.com/a?id=2" are the same page
+export function normaliseLink(url) {
+  try {
+    const u = new URL(String(url).trim());
+    if (!/^https?:$/.test(u.protocol)) return "";
+    const keep = [...u.searchParams].filter(([k]) => !/^(utm_|ref$|fbclid$|gclid$|mc_)/i.test(k)).sort(([a], [b]) => a.localeCompare(b));
+    const query = keep.length ? `?${keep.map(([k, v]) => `${k}=${v}`).join("&")}` : "";
+    const path = u.pathname.replace(/index\.html?$/, "").replace(/\/+$/, "");
+    return `${u.hostname.replace(/^www\./, "").toLowerCase()}${path}${query}`;
+  } catch {
+    return "";
+  }
+}
+
+export function externalItems(section, list, all, range) {
+  const mine = new Set(all.map((item) => normaliseLink(item.data?.bookmarkOf)).filter(Boolean));
+  const out = [];
+  for (const entry of Array.isArray(list) ? list : []) {
+    const date = day(section.dateOf ? section.dateOf(entry) : entry.readAt);
+    const url = /^https?:\/\//i.test(String(entry?.url ?? "")) ? String(entry.url) : "";   // only ever link to web addresses
+    if (!url || !within(date, range)) continue;
+    if (section.dedupe !== false && mine.has(normaliseLink(url))) continue;
+    out.push({
+      section: section.key,
+      title: String(entry.title || url),
+      url,
+      date,
+      kind: undefined,
+      count: 1,
+      type: undefined,
+      note: section.note ? section.note(entry) || undefined : undefined,
+      external: true,
+    });
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
+}
+
+// `external` is where the data lists are found: the template's data (ctx) for the shortcode
+export function buildCycle({ current, all, settings, external = {} }) {
   const inputDir = settings.inputDir ?? "source";
   const cyclePrefix = `${inputDir}/${settings.cyclesFolder ?? "collecting/cycles"}/`;
   const cyclePosts = all.filter((i) => cleanPath(i.inputPath).startsWith(cyclePrefix));
@@ -126,7 +171,10 @@ export function buildCycle({ current, all, settings }) {
   const sections = settings.sections.map((section) => ({
     key: section.key,
     title: section.title,
-    items: sectionItems(section, others, range, inputDir),
+    optIn: Boolean(section.optIn),
+    items: section.data
+      ? externalItems(section, external?.[section.data], others, range)
+      : sectionItems(section, others, range, inputDir),
   }));
   return { range, sections };
 }
@@ -145,17 +193,18 @@ function itemHtml(item, { showType }) {
   return `<li>${bits.join(" ")}</li>`;
 }
 
-// options: only ("writing,watching" or an array), style ("grouped" | "flat"), headings (true | false), level (3),
+// options: only ("writing,watching" or an array), style ("grouped" | "flat"), headings (true | false | "none"), level (3),
 //          order ("asc" | "desc"), empty (text to show when nothing is found), class
 export function renderCycle(cycle, options = {}) {
   const only = typeof options.only === "string" ? options.only.split(",").map((s) => s.trim()) : options.only;
   const style = options.style ?? "grouped";
   const headings = options.headings !== false && options.headings !== "false";
+  const noLabels = options.headings === "none";     // just the list, for under a heading you wrote yourself
   const level = Math.min(6, Math.max(1, Number(options.level) || 3));
   const desc = options.order === "desc";
 
   const sections = cycle.sections
-    .filter((s) => !only || only.includes(s.key))
+    .filter((s) => (only ? only.includes(s.key) : !s.optIn))     // an opt-in section is shown only when asked for by name
     .map((s) => ({ ...s, items: desc ? [...s.items].reverse() : s.items }))
     .filter((s) => s.items.length);
 
@@ -171,7 +220,7 @@ export function renderCycle(cycle, options = {}) {
     lines.push("</ul>");
   } else {
     for (const s of sections) {
-      lines.push(headings ? `<h${level}>${esc(s.title)}</h${level}>` : `<p><strong>${esc(s.title)}</strong></p>`);
+      if (!noLabels) lines.push(headings ? `<h${level}>${esc(s.title)}</h${level}>` : `<p><strong>${esc(s.title)}</strong></p>`);
       lines.push("<ul>", ...s.items.map((item) => itemHtml(item, { showType: s.key === "collecting" })), "</ul>");
     }
   }
@@ -198,15 +247,16 @@ export function addCycles(eleventyConfig) {
   eleventyConfig.addShortcode("cycleLinks", function (...args) {
     const ctx = this.ctx;
     const current = { inputPath: ctx.page.inputPath, date: ctx.page.date, data: ctx };
-    const cycle = buildCycle({ current, all: ctx.collections.all, settings: settingsFrom(ctx) });
+    const cycle = buildCycle({ current, all: ctx.collections.all, settings: settingsFrom(ctx), external: ctx });
     for (const w of cycle.range.warnings) console.warn(`[cycles] ${ctx.page.inputPath}: ${w}`);
     return renderCycle(cycle, readOptions(args));
   });
 
-  // Raw data for your own template:   {% set cycle = collections.all | cycleContent(page, cycleSettings) %}
-  eleventyConfig.addFilter("cycleContent", function (all, page, settings) {
+  // Raw data for your own template:   {% set cycle = collections.all | cycleContent(page, cycleSettings, { readwise: readwise }) %}
+  // The last argument is for sections that take their items from data, like readwise. It can be left out.
+  eleventyConfig.addFilter("cycleContent", function (all, page, settings, external = {}) {
     const self = all.find((i) => i.inputPath === page.inputPath);
     const current = { inputPath: page.inputPath, date: page.date, data: self?.data ?? {} };
-    return buildCycle({ current, all, settings });
+    return buildCycle({ current, all, settings, external });
   });
 }

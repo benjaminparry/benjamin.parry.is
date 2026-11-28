@@ -66,6 +66,23 @@ Style the output with `.cycle-links`, `.cycle-links__type`, `.cycle-links__kind`
 Each item has `title`, `url`, `date` (YYYY-MM-DD), `kind` (done, started, finished), `count`, `type`, `note`, `section`.
 The range dates are text (YYYY-MM-DD), so use them as they are rather than through `longDate`, or turn them into a Date first.
 
+## Articles you have read (Readwise)
+
+Web articles you finished in Readwise Reader during the cycle can be listed too. They are left out of a plain `{% cycleLinks %}`
+and shown only when you ask for them, so they can go under a different heading:
+
+```
+### Yours
+
+{% cycleLinks only="articles", headings="none" %}
+```
+
+`headings="none"` gives just the list, with no label. Setup, what counts as "read" and troubleshooting: `docs/readwise.md`.
+An article you already have a link post for (`bookmarkOf`) is not repeated.
+
+A section in `cycleSettings.js` can take its items from a list in the data (like `readwise`) with `data: "readwise"` instead of
+`folder`, and `optIn: true` to be left out unless named in `only`.
+
 ## Adding another type
 
 Add a line to `source/_data/cycleSettings.js`. If the type has dated entries like `watched:`, give its `activityKey`.

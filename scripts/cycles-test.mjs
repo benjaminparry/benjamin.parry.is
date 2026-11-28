@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import settings from "../source/_data/cycleSettings.js";
-import { day, addDays, ownRange, cycleRange, activityEvents, buildCycle, renderCycle, addCycles } from "../_config/cycles.js";
+import { day, addDays, ownRange, cycleRange, activityEvents, buildCycle, renderCycle, addCycles, normaliseLink, externalItems } from "../_config/cycles.js";
 const MarkdownIt = createRequire("/opt/npm-tools/x.js")("markdown-it");
 let n = 0, ok = 0;
 const check = (name, cond) => { n++; if (cond) ok++; else console.log("FAIL", name); };
@@ -96,6 +96,46 @@ const viaFilter = reg.cycleContent(all, { inputPath: cur.inputPath, date: cur.da
 check("filter returns the same data", JSON.stringify(viaFilter.sections) === JSON.stringify(cycle.sections) && viaFilter.range.from === "2026-06-08");
 let msg = ""; try { reg.cycleLinks.call({ ctx: { ...ctx, cycleSettings: undefined } }); } catch (e) { msg = e.message; }
 check("missing settings gives a clear message", msg.includes("cycleSettings.js"));
+
+
+// ---- items from data (Readwise)
+check("the articles section is in the settings, from data, and opt-in", (s => s && s.data === "readwise" && s.optIn === true)(settings.sections.find((x) => x.key === "articles")));
+check("normaliseLink: same page, different spellings", normaliseLink("http://www.Example.com/a/?utm_source=x&ref=y#top") === normaliseLink("https://example.com/a") && normaliseLink("https://example.com/a?id=2&b=1") === normaliseLink("https://example.com/a/?b=1&id=2#x"));
+check("normaliseLink: a different query is a different page, and non-web links are nothing", normaliseLink("https://example.com/a?id=2") !== normaliseLink("https://example.com/a?id=3") && normaliseLink("javascript:alert(1)") === "" && normaliseLink("") === "" && normaliseLink(undefined) === "");
+
+const readwise = [
+  { id: "1", title: "In range, early", url: "https://example.com/one", site: "example.com", readAt: "2026-06-08" },
+  { id: "2", title: "In range, late", url: "https://blog.example.org/two/", site: "Blog", readAt: "2026-07-11" },
+  { id: "3", title: "Day before", url: "https://example.com/three", site: "example.com", readAt: "2026-06-07" },
+  { id: "4", title: "Day after", url: "https://example.com/four", site: "example.com", readAt: "2026-07-12" },
+  { id: "5", title: "Already have a link post", url: "https://www.Example.com/five/?utm_source=rss", site: "example.com", readAt: "2026-06-20" },
+  { id: "6", title: "Not a web link", url: "javascript:alert(1)", site: "x", readAt: "2026-06-20" },
+  { id: "7", title: "No title", url: "https://example.com/seven", site: "", readAt: "2026-06-21" },
+];
+const withLink = [...all, item("collecting/links/2026-06-20-five.md", "2026-06-20", { title: "Five", bookmarkOf: "https://example.com/five" })];
+const cycleRw = buildCycle({ current: cur, all: withLink, settings, external: { readwise } });
+const art = cycleRw.sections.find((x) => x.key === "articles");
+check("articles are the ones read inside the cycle, both ends included", art.items.map((i) => i.title).join("|") === "In range, early|No title|In range, late", art.items.map((i) => i.title));
+check("an article you already have a link post for is not repeated", !art.items.some((i) => i.title === "Already have a link post"));
+check("non-web links are never listed", !JSON.stringify(art).includes("javascript"));
+check("the note is the site, and the link is the article itself", art.items[0].note === "example.com" && art.items[0].url === "https://example.com/one" && art.items[0].external === true);
+check("an entry can keep itself with dedupe: false", externalItems({ key: "k", dedupe: false }, readwise, withLink, { from: "2026-06-20", to: "2026-06-20" }).length === 1);
+check("a custom dateOf and missing data both work", externalItems({ key: "k", dateOf: (e) => e.when }, [{ title: "T", url: "https://e.com/", when: "2026-06-10" }], [], { from: "2026-06-08", to: "2026-07-11" }).length === 1 && externalItems({ key: "k" }, undefined, [], { from: "2026-06-08", to: "2026-07-11" }).length === 0);
+check("no readwise data at all: an empty section, no error", buildCycle({ current: cur, all, settings, external: {} }).sections.find((x) => x.key === "articles").items.length === 0);
+
+const plain = renderCycle(cycleRw);
+check("a plain cycleLinks does not include the opt-in section", !plain.includes("In range, early") && !plain.includes("Articles"));
+const asked = renderCycle(cycleRw, { only: "articles", level: 4 });
+check("only=articles shows them under their own heading, with the site", asked.includes("<h4>Articles</h4>") && asked.includes('<a href="https://example.com/one">In range, early</a> <span class="cycle-links__note">example.com</span>'));
+const listOnly = renderCycle(cycleRw, { only: "articles", headings: "none" });
+check("headings=none gives just the list", !/<h\d|<strong>/.test(listOnly) && listOnly.startsWith('<div class="cycle-links">\n<ul>') && listOnly.includes("No title"));
+check("articles and posts can be asked for together", (r => r.includes("An essay") && r.includes("In range, late"))(renderCycle(cycleRw, { only: "writing,articles" })));
+check("article output has no blank lines and escapes titles", !/\n\s*\n/.test(asked) && renderCycle({ sections: [{ key: "articles", title: "Articles", items: [{ title: "A <b>&</b>", url: "https://e.com/?a=1&b=2", note: "x" }] }] }, { only: "articles" }).includes("A &lt;b&gt;&amp;&lt;/b&gt;"));
+
+const viaShortcodeRw = reg.cycleLinks.call({ ctx: { ...ctx, collections: { all: withLink }, readwise } }, { only: "articles", headings: "none", __keywords: true });
+check("the shortcode finds the readwise list in the template data", viaShortcodeRw.includes("In range, late") && !viaShortcodeRw.includes("Already have a link post"));
+const viaFilterRw = reg.cycleContent(withLink, { inputPath: cur.inputPath, date: cur.date }, settings, { readwise });
+check("the filter takes the data as a fourth argument", viaFilterRw.sections.find((x) => x.key === "articles").items.length === 3 && reg.cycleContent(withLink, { inputPath: cur.inputPath, date: cur.date }, settings).sections.find((x) => x.key === "articles").items.length === 0);
 
 console.log(`${ok} of ${n} passed`);
 process.exit(ok === n ? 0 : 1);

@@ -5,7 +5,5 @@ read:
     context: paper
 author: Henry Carroll
 review: 
-rating_emoji: 
-rating_prose: 
 award: 
 ---
