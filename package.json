@@ -3,7 +3,8 @@
   	"start": "SHOW_DRAFTS=1 node --env-file-if-exists=.env ./node_modules/.bin/eleventy --serve --quiet",
   	"build": "node --env-file-if-exists=.env ./node_modules/.bin/eleventy",
 		"posse": "node scripts/posse.mjs",
-		"readwise": "node scripts/readwise-check.mjs"
+		"readwise": "node scripts/readwise-check.mjs",
+		"podcasts": "node --env-file-if-exists=.env scripts/podcasts-sync.mjs"
 	},
 	"type": "module",
 	"dependencies": {

@@ -137,5 +137,58 @@ check("the shortcode finds the readwise list in the template data", viaShortcode
 const viaFilterRw = reg.cycleContent(withLink, { inputPath: cur.inputPath, date: cur.date }, settings, { readwise });
 check("the filter takes the data as a fourth argument", viaFilterRw.sections.find((x) => x.key === "articles").items.length === 3 && reg.cycleContent(withLink, { inputPath: cur.inputPath, date: cur.date }, settings).sections.find((x) => x.key === "articles").items.length === 0);
 
+// ---- podcasts (from Audiobookshelf, see docs/audiobookshelf.md)
+const podcasts = [
+  { title: "Episode one", show: "Unfinished Business", url: "https://unfinished.bz/episodes", finished: "2026-06-08" },
+  { title: "Episode two", show: "Unfinished Business", url: "https://unfinished.bz/episodes", finished: "2026-07-11" },
+  { title: "No page", show: "Mystery <Show>", url: "", finished: "2026-06-15" },
+  { title: "Day before", show: "X", url: "https://x.example/", finished: "2026-06-07" },
+  { title: "Day after", show: "X", url: "https://x.example/", finished: "2026-07-12" },
+];
+const podSection = settings.sections.find((x) => x.key === "podcasts");
+check("the podcasts section is in the settings, from data, opt-in, unlinked allowed and not de-duplicated", podSection && podSection.data === "podcasts" && podSection.optIn === true && podSection.allowNoLink === true && podSection.dedupe === false);
+const withShowPost = [...all, item("collecting/podcasts/2026-06-09-ub.md", "2026-06-09", { title: "UB", bookmarkOf: "https://unfinished.bz/episodes" })];
+const cyclePod = buildCycle({ current: cur, all: withShowPost, settings, external: { podcasts } });
+const pod = cyclePod.sections.find((x) => x.key === "podcasts");
+check("podcasts are the ones finished inside the cycle, both ends included", pod.items.map((i) => i.title).join("|") === "Episode one|No page|Episode two", pod.items.map((i) => i.title));
+check("your own post about a show does not hide its episodes", pod.items.filter((i) => i.url === "https://unfinished.bz/episodes").length === 2);
+check("an episode with no page is kept, with no link, and the note is the show", pod.items[1].url === "" && pod.items[1].note === "Mystery <Show>" && pod.items[0].note === "Unfinished Business");
+const podHtml = renderCycle(cyclePod, { only: "podcasts", headings: "none" });
+check("a linked episode is a link and an unlinked one is plain escaped text", podHtml.includes('<li><a href="https://unfinished.bz/episodes">Episode one</a> <span class="cycle-links__note">Unfinished Business</span></li>') && podHtml.includes('<li>No page <span class="cycle-links__note">Mystery &lt;Show&gt;</span></li>') && !podHtml.includes("<a href=\"\""), podHtml);
+check("a plain cycleLinks does not include podcasts", !renderCycle(cyclePod).includes("Episode one"));
+check("podcast output has no blank lines", !/\n\s*\n/.test(podHtml));
+check("an entry with neither a page nor a title is never listed", externalItems({ key: "k", allowNoLink: true }, [{ title: "", url: "", readAt: "2026-06-10" }], [], { from: "2026-06-08", to: "2026-07-11" }).length === 0);
+check("without allowNoLink an entry with no page is still dropped (articles)", externalItems({ key: "k" }, [{ title: "T", url: "", readAt: "2026-06-10" }], [], { from: "2026-06-08", to: "2026-07-11" }).length === 0);
+check("articles and podcasts can be shown together", (r => r.includes("In range, late") && r.includes("Episode two"))(renderCycle(buildCycle({ current: cur, all: withLink, settings, external: { readwise, podcasts } }), { only: "articles,podcasts" })));
+
+// ---- grouping episodes of the same show
+const sec = (items, groupFrom) => ({ sections: [{ key: "podcasts", title: "Podcasts", optIn: true, groupFrom, items }] });
+const ep = (title, show, url = "") => ({ title, url, note: show, group: show, finished: "2026-06-10" });
+const example = [ep("E1", "Podcast 01", "https://one.example/"), ep("E2", "Podcast 02", "https://two.example/"), ep("E3", "Podcast 01", "https://one.example/"), ep("E4", "Podcast 01", "https://one.example/")];
+const ungrouped = renderCycle(sec(example, 3), { only: "podcasts", groupFrom: 0 });
+check("groupFrom 0 (or off, or false) lists every episode with its show", ungrouped.match(/<li>/g).length === 4 && !ungrouped.includes("<ul><li>") && renderCycle(sec(example, 3), { only: "podcasts", groupFrom: "off" }) === ungrouped && renderCycle(sec(example, 3), { only: "podcasts", groupFrom: false }) === ungrouped);
+const grouped = renderCycle(sec(example, 3), { only: "podcasts", headings: "none" });
+check("a show with 3 episodes becomes one entry with its episodes under it", grouped.includes('<li><a href="https://one.example/">Podcast 01</a>\n<ul>\n<li>E1</li>\n<li>E3</li>\n<li>E4</li>\n</ul>\n</li>'), grouped);
+check("a show with fewer is left as it was, in its place in the order", grouped.indexOf("Podcast 01</a>") < grouped.indexOf("E2") && grouped.includes('<li><a href="https://two.example/">E2</a> <span class="cycle-links__note">Podcast 02</span></li>'), grouped);
+check("the grouped entry sits where its first episode was", grouped.indexOf("Podcast 01") < grouped.indexOf("E2"));
+check("grouped episodes do not repeat the show name", (grouped.match(/Podcast 01/g) ?? []).length === 1);
+check("grouped output has no blank lines and nests properly", !/\n\s*\n/.test(grouped) && (grouped.match(/<ul>/g) ?? []).length === (grouped.match(/<\/ul>/g) ?? []).length && (grouped.match(/<li>/g) ?? []).length === (grouped.match(/<\/li>/g) ?? []).length);
+check("exactly at the limit groups, one above does not", renderCycle(sec(example, 4), { only: "podcasts" }).includes('<a href="https://one.example/">E1</a>') && renderCycle(sec(example, 3), { only: "podcasts" }).includes("<li>E1</li>"));
+check("the option in the post beats the setting", renderCycle(sec(example, 3), { only: "podcasts", groupFrom: 4 }).includes("E1</a>") && renderCycle(sec(example, 0), { only: "podcasts", groupFrom: 2 }).includes("<ul>\n<li>"));
+check("a number given as text works (it comes from a template)", renderCycle(sec(example, 0), { only: "podcasts", groupFrom: "3" }).includes('Podcast 01</a>\n<ul>'));
+check("groupFrom 1 groups every show, even one episode", renderCycle(sec(example, 1), { only: "podcasts" }).includes("Podcast 02</a>\n<ul>"));
+check("show names match in any case and with spaces", (r => r.includes("<ul>\n<li>E1</li>\n<li>E2</li>\n<li>E3</li>") && (r.match(/<ul>/g) ?? []).length === 2)(renderCycle(sec([ep("E1", "The Show"), ep("E2", " the show "), ep("E3", "THE SHOW")], 3), { only: "podcasts" })));
+check("episodes whose link differs from the heading keep their own link", renderCycle(sec([ep("E1", "S", "https://s.example/"), ep("E2", "S", "https://s.example/two"), ep("E3", "S", "https://s.example/")], 3), { only: "podcasts" }).includes('<li><a href="https://s.example/two">E2</a></li>'));
+check("a show with no page is a plain heading", renderCycle(sec([ep("E1", "S"), ep("E2", "S"), ep("E3", "S")], 3), { only: "podcasts" }).startsWith('<div class="cycle-links">\n<h3>Podcasts</h3>\n<ul>\n<li>S\n<ul>'));
+check("items with no group are never grouped", renderCycle(sec([{ title: "A", url: "https://a.example/" }, { title: "B", url: "https://b.example/" }, { title: "C", url: "https://c.example/" }], 2), { only: "podcasts" }).match(/<li>/g).length === 3);
+check("the group and the show are escaped", renderCycle(sec([ep("E1", "A <b>"), ep("E2", "A <b>"), ep("E3", "A <b>")], 3), { only: "podcasts" }).includes("<li>A &lt;b&gt;\n<ul>"));
+check("newest first keeps the group at its first place", (r => r.indexOf("<li>E3</li>") < r.indexOf("<li>E1</li>"))(renderCycle(sec(example, 3), { only: "podcasts", order: "desc" })));
+// through the real settings and data
+const podGroup = [...podcasts, { title: "Episode three", show: "Unfinished Business", url: "https://unfinished.bz/episodes", finished: "2026-06-30" }];
+const cycleGroup = buildCycle({ current: cur, all, settings, external: { podcasts: podGroup } });
+check("the real podcasts section groups by show, from 3", (s => s.groupFrom === 3 && s.items.every((i) => i.group === i.note))(cycleGroup.sections.find((x) => x.key === "podcasts")));
+const realGrouped = renderCycle(cycleGroup, { only: "podcasts", headings: "none" });
+check("three episodes of one show in the real settings are grouped, the others are not", realGrouped.includes('<li><a href="https://unfinished.bz/episodes">Unfinished Business</a>\n<ul>\n<li>Episode one</li>\n<li>Episode three</li>\n<li>Episode two</li>') && realGrouped.includes("<li>No page <span"), realGrouped);
+
 console.log(`${ok} of ${n} passed`);
 process.exit(ok === n ? 0 : 1);

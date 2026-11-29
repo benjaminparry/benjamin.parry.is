@@ -23,6 +23,7 @@ export default {
     // optIn      left out of a plain {% cycleLinks %}, so they do not end up under "Mine"
     // note       what is shown after the link: the website it is on
     { key: "articles", title: "Articles", data: "readwise", optIn: true, note: (item) => item.site },
+    { key: "podcasts", title: "Podcasts", data: "podcasts", optIn: true, dateOf: (e) => e.finished, dedupe: false, allowNoLink: true, note: (e) => e.show, groupBy: (e) => e.show, groupFrom: 3 },
     // To add another type later, copy a line, for example:
     // { key: "reading", title: "Reading", folder: "reading", activityKey: "read" },
   ],

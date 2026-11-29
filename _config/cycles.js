@@ -122,6 +122,9 @@ export function sectionItems(section, all, range, inputDir = "source") {
 //   dateOf   (entry) => date           which date puts it in a cycle
 //   note     (entry) => text           shown after the link
 //   dedupe   false to keep an entry even when you have your own link post (bookmarkOf) for the same page
+//   allowNoLink  true to keep an entry that has no web address: it is shown as plain text
+//   groupBy      (entry) => text           what entries are grouped under, like the show an episode belongs to
+//   groupFrom    3                         group when at least this many entries share the same text (see renderCycle)
 
 // "http://www.Example.com/a/?utm_source=x&id=2#top" and "https://example.com/a?id=2" are the same page
 export function normaliseLink(url) {
@@ -143,8 +146,9 @@ export function externalItems(section, list, all, range) {
   for (const entry of Array.isArray(list) ? list : []) {
     const date = day(section.dateOf ? section.dateOf(entry) : entry.readAt);
     const url = /^https?:\/\//i.test(String(entry?.url ?? "")) ? String(entry.url) : "";   // only ever link to web addresses
-    if (!url || !within(date, range)) continue;
-    if (section.dedupe !== false && mine.has(normaliseLink(url))) continue;
+    if ((!url && !section.allowNoLink) || !within(date, range)) continue;
+    if (url && section.dedupe !== false && mine.has(normaliseLink(url))) continue;
+    if (!url && !entry?.title) continue;                                                      // nothing to show
     out.push({
       section: section.key,
       title: String(entry.title || url),
@@ -154,6 +158,7 @@ export function externalItems(section, list, all, range) {
       count: 1,
       type: undefined,
       note: section.note ? section.note(entry) || undefined : undefined,
+      group: section.groupBy ? String(section.groupBy(entry) ?? "").trim() || undefined : undefined,
       external: true,
     });
   }
@@ -172,6 +177,7 @@ export function buildCycle({ current, all, settings, external = {} }) {
     key: section.key,
     title: section.title,
     optIn: Boolean(section.optIn),
+    groupFrom: section.groupFrom,
     items: section.data
       ? externalItems(section, external?.[section.data], others, range)
       : sectionItems(section, others, range, inputDir),
@@ -186,15 +192,44 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
 const KIND_LABEL = { started: "started", finished: "finished" };
 
 function itemHtml(item, { showType }) {
-  const bits = [`<a href="${esc(item.url)}">${esc(item.title)}</a>`];
+  const bits = [item.url ? `<a href="${esc(item.url)}">${esc(item.title)}</a>` : esc(item.title)];
   if (item.kind && KIND_LABEL[item.kind]) bits.push(`<span class="cycle-links__kind">${KIND_LABEL[item.kind]}</span>`);
   if (showType && item.type) bits.push(`<span class="cycle-links__type">${esc(item.type)}</span>`);
   if (item.note) bits.push(`<span class="cycle-links__note">${esc(item.note)}</span>`);
   return `<li>${bits.join(" ")}</li>`;
 }
 
+// A list of items as <li>s. When `groupFrom` is 2 or more, items that share a `group` (the show an episode is from) are
+// gathered under one entry once there are at least that many of them. The group sits where its first item was.
+//   without grouping:   <li>Episode - Show</li>                 with:   <li>Show <ul><li>Episode</li> ...</ul></li>
+function listHtml(items, { showType, groupFrom }) {
+  const key = (item) => String(item.group ?? "").trim().toLowerCase();
+  const size = new Map();
+  if (groupFrom >= 1) for (const item of items) if (key(item)) size.set(key(item), (size.get(key(item)) ?? 0) + 1);
+  const grouped = (item) => key(item) && size.get(key(item)) >= groupFrom;
+
+  const lines = [];
+  const done = new Set();
+  for (const item of items) {
+    if (!grouped(item)) {
+      lines.push(itemHtml(item, { showType }));
+      continue;
+    }
+    if (done.has(key(item))) continue;
+    done.add(key(item));
+    const members = items.filter((other) => key(other) === key(item));
+    const url = members.map((m) => m.url).find(Boolean) ?? "";
+    const label = url ? `<a href="${esc(url)}">${esc(item.group)}</a>` : esc(item.group);
+    // an episode that would link to the same page as the heading is plain text: the heading already links there
+    const rows = members.map((m) => itemHtml({ ...m, note: undefined, url: m.url === url ? "" : m.url }, { showType: false }));
+    lines.push(`<li>${label}`, "<ul>", ...rows, "</ul>", "</li>");
+  }
+  return lines;
+}
+
 // options: only ("writing,watching" or an array), style ("grouped" | "flat"), headings (true | false | "none"), level (3),
-//          order ("asc" | "desc"), empty (text to show when nothing is found), class
+//          order ("asc" | "desc"), empty (text to show when nothing is found), class,
+//          groupFrom (a number: gather items of the same show once there are this many; 0 = never. Replaces the setting in cycleSettings.js)
 export function renderCycle(cycle, options = {}) {
   const only = typeof options.only === "string" ? options.only.split(",").map((s) => s.trim()) : options.only;
   const style = options.style ?? "grouped";
@@ -202,6 +237,7 @@ export function renderCycle(cycle, options = {}) {
   const noLabels = options.headings === "none";     // just the list, for under a heading you wrote yourself
   const level = Math.min(6, Math.max(1, Number(options.level) || 3));
   const desc = options.order === "desc";
+  const groupOption = options.groupFrom === undefined ? undefined : Number(options.groupFrom === "false" || options.groupFrom === false || options.groupFrom === "off" ? 0 : options.groupFrom);
 
   const sections = cycle.sections
     .filter((s) => (only ? only.includes(s.key) : !s.optIn))     // an opt-in section is shown only when asked for by name
@@ -221,7 +257,8 @@ export function renderCycle(cycle, options = {}) {
   } else {
     for (const s of sections) {
       if (!noLabels) lines.push(headings ? `<h${level}>${esc(s.title)}</h${level}>` : `<p><strong>${esc(s.title)}</strong></p>`);
-      lines.push("<ul>", ...s.items.map((item) => itemHtml(item, { showType: s.key === "collecting" })), "</ul>");
+      const groupFrom = Number.isFinite(groupOption) ? groupOption : Number(s.groupFrom) || 0;
+      lines.push("<ul>", ...listHtml(s.items, { showType: s.key === "collecting", groupFrom }), "</ul>");
     }
   }
   lines.push("</div>");
