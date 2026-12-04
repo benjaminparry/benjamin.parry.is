@@ -1,13 +1,14 @@
-// The web articles you have read in Readwise Reader, available in every template as {{ readwise }}.
+// The web articles you have read and added in Readwise Reader, available in every template as {{ readwise }}:
+// {{ readwise.read }} (the ones you read) and {{ readwise.added }} (the ones you added).
 // The cycle posts use it: {% cycleLinks only="articles" %}. Settings are in readwiseSettings.js. See docs/readwise.md.
 //
 // Needs the READWISE_TOKEN environment variable (your token from https://readwise.io/access_token).
 // Without it the build still works, the cycle posts just have no articles.
-import { fetchReads } from "../../_config/readwise.js";
+import { fetchReader } from "../../_config/readwise.js";
 import settings from "./readwiseSettings.js";
 
 export default async function () {
-  return fetchReads({
+  return fetchReader({
     ...settings,
     token: process.env.READWISE_TOKEN,
     cacheFile: ".cache/readwise.json",

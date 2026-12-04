@@ -10,6 +10,7 @@ layout: layouts/base.html
   <p>
     {% if project %}<time class="dt-published" datetime="{{ project.startIso }}">{{ project.startLabel }}</time>{% endif %}
     in <a href="/working/">Working</a>
+    {% include "partials/webmention-count.html" %}
   </p>
 
   {% if project %}
@@ -45,6 +46,8 @@ layout: layouts/base.html
   {% endif %}
 
   {% include "partials/tags.html" %}
+
+  {% include "partials/syndication-links.html" %}
 
   {% from "macros/related.html" import related %}
   {{ related(collections.relatable, page, { "limit": 5, "category": false, "featured": "only", "heading": "More on this topic" }) }}

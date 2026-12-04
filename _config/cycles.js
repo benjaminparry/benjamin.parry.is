@@ -123,6 +123,9 @@ export function sectionItems(section, all, range, inputDir = "source") {
 //   note     (entry) => text           shown after the link
 //   dedupe   false to keep an entry even when you have your own link post (bookmarkOf) for the same page
 //   allowNoLink  true to keep an entry that has no web address: it is shown as plain text
+//   addedData    "readwise.added"          a second list, counted but not listed: how many were added in the cycle
+//   addedDateOf  (entry) => date           which date puts an added entry in the cycle (default: its addedAt)
+//   summary      ({ added, read, listed, range }) => text    a sentence shown above the list. added is undefined when not known.
 //   groupBy      (entry) => text           what entries are grouped under, like the show an episode belongs to
 //   groupFrom    3                         group when at least this many entries share the same text (see renderCycle)
 
@@ -138,6 +141,16 @@ export function normaliseLink(url) {
   } catch {
     return "";
   }
+}
+
+// "readwise.read" -> external.readwise.read. A plain name works too. undefined if any step is missing.
+export function lookup(external, path) {
+  return String(path ?? "").split(".").filter(Boolean).reduce((value, key) => (value == null ? undefined : value[key]), external);
+}
+
+// The entries of a list that fall inside the cycle, by whichever date puts them there
+export function countIn(list, dateOf, range) {
+  return (Array.isArray(list) ? list : []).filter((entry) => within(day(dateOf(entry)), range)).length;
 }
 
 export function externalItems(section, list, all, range) {
@@ -173,15 +186,21 @@ export function buildCycle({ current, all, settings, external = {} }) {
   const range = cycleRange(current, cyclePosts);
 
   const others = all.filter((i) => i.inputPath !== current.inputPath);
-  const sections = settings.sections.map((section) => ({
-    key: section.key,
-    title: section.title,
-    optIn: Boolean(section.optIn),
-    groupFrom: section.groupFrom,
-    items: section.data
-      ? externalItems(section, external?.[section.data], others, range)
-      : sectionItems(section, others, range, inputDir),
-  }));
+  const sections = settings.sections.map((section) => {
+    const list = section.data ? lookup(external, section.data) : undefined;
+    const items = section.data ? externalItems(section, list, others, range) : sectionItems(section, others, range, inputDir);
+    const out = { key: section.key, title: section.title, optIn: Boolean(section.optIn), groupFrom: section.groupFrom, items };
+    if (section.data && section.summary) {
+      // "read" counts everything inside the cycle, including what you have your own link post for (that is listed under "Mine")
+      const listable = (Array.isArray(list) ? list : []).filter((e) => section.allowNoLink || /^https?:\/\//i.test(String(e?.url ?? "")));
+      const read = countIn(listable, section.dateOf ?? ((e) => e.readAt), range);
+      const addedList = section.addedData ? lookup(external, section.addedData) : undefined;
+      const added = Array.isArray(addedList) ? countIn(addedList, section.addedDateOf ?? ((e) => e.addedAt), range) : undefined;
+      out.counts = { added, read };
+      out.summary = section.summary({ added, read, listed: items.length, range }) || undefined;
+    }
+    return out;
+  });
   return { range, sections };
 }
 
@@ -229,6 +248,7 @@ function listHtml(items, { showType, groupFrom }) {
 
 // options: only ("writing,watching" or an array), style ("grouped" | "flat"), headings (true | false | "none"), level (3),
 //          order ("asc" | "desc"), empty (text to show when nothing is found), class,
+//          summary (false: leave out the sentence above a list, like "4 articles added, 6 read."),
 //          groupFrom (a number: gather items of the same show once there are this many; 0 = never. Replaces the setting in cycleSettings.js)
 export function renderCycle(cycle, options = {}) {
   const only = typeof options.only === "string" ? options.only.split(",").map((s) => s.trim()) : options.only;
@@ -237,12 +257,13 @@ export function renderCycle(cycle, options = {}) {
   const noLabels = options.headings === "none";     // just the list, for under a heading you wrote yourself
   const level = Math.min(6, Math.max(1, Number(options.level) || 3));
   const desc = options.order === "desc";
+  const showSummary = options.summary !== false && options.summary !== "false";
   const groupOption = options.groupFrom === undefined ? undefined : Number(options.groupFrom === "false" || options.groupFrom === false || options.groupFrom === "off" ? 0 : options.groupFrom);
 
   const sections = cycle.sections
     .filter((s) => (only ? only.includes(s.key) : !s.optIn))     // an opt-in section is shown only when asked for by name
     .map((s) => ({ ...s, items: desc ? [...s.items].reverse() : s.items }))
-    .filter((s) => s.items.length);
+    .filter((s) => s.items.length || s.counts?.added || s.counts?.read);
 
   const cls = `cycle-links${options.class ? ` ${esc(options.class)}` : ""}`;
   if (!sections.length) return options.empty ? `<p class="${cls}">${esc(options.empty)}</p>` : "";
@@ -257,8 +278,9 @@ export function renderCycle(cycle, options = {}) {
   } else {
     for (const s of sections) {
       if (!noLabels) lines.push(headings ? `<h${level}>${esc(s.title)}</h${level}>` : `<p><strong>${esc(s.title)}</strong></p>`);
+      if (s.summary && showSummary) lines.push(`<p class="cycle-links__summary">${esc(s.summary)}</p>`);
       const groupFrom = Number.isFinite(groupOption) ? groupOption : Number(s.groupFrom) || 0;
-      lines.push("<ul>", ...listHtml(s.items, { showType: s.key === "collecting", groupFrom }), "</ul>");
+      if (s.items.length) lines.push("<ul>", ...listHtml(s.items, { showType: s.key === "collecting", groupFrom }), "</ul>");
     }
   }
   lines.push("</div>");

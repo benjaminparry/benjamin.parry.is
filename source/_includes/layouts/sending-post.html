@@ -13,6 +13,7 @@ layout: layouts/base.html
     <time class="dt-published" datetime="{{ page.date | isoDateTime }}">{{ page.date | longDateTime }}</time>
     in <a href="/sending/">Sending</a>
     / <a href="/sending/{{ subsection }}/">{{ subsectionTitle }}</a>
+    {% include "partials/webmention-count.html" %}
   </p>
 
   {% if summary %}<p class="p-summary">{{ summary }}</p>{% endif %}
@@ -35,6 +36,8 @@ layout: layouts/base.html
   </div>
 
   {% include "partials/tags.html" %}
+
+  {% include "partials/syndication-links.html" %}
 
   {% include "partials/h-entry-meta.html" %}
   {% include "partials/webmentions.html" %}

@@ -19,7 +19,7 @@ if (!url || !token) {
   process.exit(1);
 }
 
-const file = fileURLToPath(new URL("../source/_data/podcastHistory.json", import.meta.url));
+const file = process.env.PODCAST_HISTORY_FILE || fileURLToPath(new URL("../source/_data/podcastHistory.json", import.meta.url));   // the variable is for the tests
 const today = new Date().toISOString().slice(0, 10);
 const from = option("since") ?? new Date(Date.now() - Number(option("days") ?? 30) * 86_400_000).toISOString().slice(0, 10);
 const to = option("to") ?? today;

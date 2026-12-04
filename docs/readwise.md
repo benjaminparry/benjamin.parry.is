@@ -4,7 +4,7 @@ Each cycle post can list the web articles you finished in [Readwise Reader](http
 that cycle's dates.
 
 ```
-Reader (archive) ──► build ──► {{ readwise }} ──► {% cycleLinks only="articles" %} in a cycle post
+Reader ──► build ──► {{ readwise.read }} and {{ readwise.added }} ──► {% cycleLinks only="articles" %} in a cycle post
 ```
 
 Nothing runs in a visitor's browser. Every time the site is built, `source/_data/readwise.js` downloads your archived
@@ -23,6 +23,25 @@ An article is in a cycle if all of these are true:
 
 Reader's documentation does not explain `last_moved_at` or `reading_progress`, so this is an assumption about how they
 behave. Check it once with `npm run readwise` (below) against what you remember reading.
+
+## The sentence above the list: "4 articles added, 6 read."
+
+Above the list of articles is one sentence with two numbers:
+
+- **read** is the number of articles you read in the cycle, as defined above. It counts an article you have your own link post for
+  (that one is listed under "Mine", not repeated here), so it can be more than the number of links in the list.
+- **added** is the number of articles you **added to Reader** in the cycle's dates, wherever they are now (inbox, later,
+  shortlist or archive). It is the date you saved the article (`saved_at`, or `created_at` if that is missing), not the date you read
+  it. Items that arrive in your RSS **feed** are not counted, because you did not choose them.
+
+The same privacy rules apply to both numbers, so a `private` article is not counted as added or as read. A cycle where you added some
+articles and read none still shows the sentence, with no list.
+
+Reader's documentation does not say exactly what `saved_at` means, so check the first run with `npm run readwise`, which prints the sentence
+and the articles behind each number.
+
+The wording is the `summary` setting on the `articles` line of `source/_data/cycleSettings.js`. In one post, leave it out with
+`{% cycleLinks only="articles", summary=false %}`.
 
 ## Setup (once)
 
@@ -90,10 +109,15 @@ What is shown after each link (the website name) is in `source/_data/cycleSettin
   changes on the next build. A cycle is not frozen when you publish it.
 - **A build never fails because of Readwise.** With no token, or if Readwise can't be reached, the last saved copy in
   `.cache/readwise.json` is used, or there are no articles. On Netlify there is no saved copy between builds, so the
-  deploy log says why: `[readwise] fetched 212 archived articles from Readwise`, or
+  deploy log says why: `[readwise] fetched 212 archived articles and 340 added since 2025-01-01 from Readwise`, or
   `[readwise] READWISE_TOKEN is not set ...`, or `could not fetch from Readwise (...)`.
-- **Speed.** Readwise allows 20 requests a minute. Each request returns up to 100 articles, with a pause between
-  requests. Setting `since` to the start of your first cycle keeps the download short.
+- **Speed.** Readwise allows 20 requests a minute. Each request returns up to 100 articles, with a pause of a few seconds between
+  requests. To count the articles you added, it now looks in four places (new, later, shortlist and archive) one after the other, so a build
+  takes a little longer than it did. Setting `since` to the start of your first cycle keeps the download short.
+- **`{{ readwise }}` has changed shape.** It used to be a list. It is now `{ read: [...], added: [...] }`, and `cycleSettings.js` points at
+  `readwise.read` and `readwise.added`. If you have written your own template using `readwise`, use `readwise.read`.
+- **An older saved copy is replaced.** A copy of `.cache/readwise.json` saved before this change has no "added" list, so the next
+  build downloads again. Until it can, the sentence says only "6 read." rather than a wrong "0 added".
 - On your own computer the downloaded copy is reused for an hour, so `npm start` does not call Readwise on every save.
   Delete `.cache/readwise.json` to force a fresh download.
 

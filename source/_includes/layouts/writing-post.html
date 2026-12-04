@@ -6,7 +6,7 @@ layout: layouts/base.html
 
   <h1 class="p-name">{{ title }}</h1>
 
-  <p><time class="dt-published" datetime="{{ page.date | isoDate }}">{{ page.date | longDate }}</time></p>
+  <p><time class="dt-published" datetime="{{ page.date | isoDate }}">{{ page.date | longDate }}</time> {% include "partials/webmention-count.html" %}</p>
 
   {% if summary %}<p class="p-summary">{{ summary }}</p>{% endif %}
 
@@ -18,6 +18,8 @@ layout: layouts/base.html
   {% include "partials/post-gallery.html" %}
 
   {% include "partials/tags.html" %}
+
+  {% include "partials/syndication-links.html" %}
 
   {% include "partials/h-entry-meta.html" %}
   {% include "partials/webmentions.html" %}

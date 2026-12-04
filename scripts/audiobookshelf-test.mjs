@@ -140,8 +140,10 @@ check("a bad history is an empty list", visibleEpisodes(null, settings).length =
 
 // ---- the command, run for real against a web server on this computer
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const historyFile = path.join(root, "source/_data/podcastHistory.json");
-const backup = fs.readFileSync(historyFile, "utf8");
+// the command saves into a file of its own here, never into your real source/_data/podcastHistory.json
+const historyFile = path.join(dir, "cli-history.json");
+const backup = "[]\n";
+fs.writeFileSync(historyFile, backup);
 const server = http.createServer(async (req, res) => {
   const response = await fakeFetch()(`http://x${req.url}`, { headers: req.headers });
   res.writeHead(response.status, { "content-type": "application/json" });
@@ -150,7 +152,7 @@ const server = http.createServer(async (req, res) => {
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const url = `http://127.0.0.1:${server.address().port}/`;
 const run = (extra, env = {}) => new Promise((resolve) => {
-  const child = spawn(process.execPath, [path.join(root, "scripts/podcasts-sync.mjs"), ...extra], { cwd: root, env: { PATH: process.env.PATH, ...env } });
+  const child = spawn(process.execPath, [path.join(root, "scripts/podcasts-sync.mjs"), ...extra], { cwd: root, env: { PATH: process.env.PATH, PODCAST_HISTORY_FILE: historyFile, ...env } });
   let out = "", err = "";
   child.stdout.on("data", (d) => (out += d)); child.stderr.on("data", (d) => (err += d));
   child.on("close", (code) => resolve({ code, out, err }));
@@ -178,7 +180,6 @@ try {
   const wrong = await run([], { ...env, AUDIOBOOKSHELF_URL: "http://127.0.0.1:1/" });
   check("a server that can't be reached stops with a plain message and no stack trace", wrong.code === 1 && /Stopped: could not reach/.test(wrong.err) && !/at .*\.mjs/.test(wrong.err), wrong.err);
 } finally {
-  fs.writeFileSync(historyFile, backup);
   server.close();
 }
 

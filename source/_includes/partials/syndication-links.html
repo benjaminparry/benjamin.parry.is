@@ -1,0 +1,23 @@
+{# Links to the copies of this post on other sites, from `syndication` in the front matter (scripts/posse.mjs fills it in).
+   Shows nothing when there are none:    Also posted on Mastodon, Bluesky and LinkedIn
+   It is a single include. Move this line to wherever you want the links in a layout:
+     {% include "partials/syndication-links.html" %}
+   The hidden microformat links stay in partials/h-entry-meta.html, which is what webmentions read, so they keep working
+   wherever these go. The visible links are rel="syndication" only, so a parser does not see each copy twice.
+   Mastodon is the instance in source/_data/posse.js. Any other site is named by its address, like news.ycombinator.com. #}
+{% if syndication %}
+  {% set copies = [syndication] if syndication is string else syndication %}
+  {% set mastodon = (posse.mastodon.instance | hostname) if posse and posse.mastodon else "" %}
+  <p class="syndication-links">Also posted on
+    {%- for copy in copies %}
+      {%- set host = copy | hostname -%}
+      {{ " " }}<a rel="syndication" href="{{ copy }}">
+        {%- if mastodon and host == mastodon -%}Mastodon
+        {%- elif host == "bsky.app" -%}Bluesky
+        {%- elif host == "linkedin.com" -%}LinkedIn
+        {%- else -%}{{ host }}{%- endif -%}
+      </a>
+      {%- if loop.revindex == 2 %} and{% elif not loop.last %},{% endif %}
+    {%- endfor -%}
+  </p>
+{% endif %}

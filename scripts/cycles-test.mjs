@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import settings from "../source/_data/cycleSettings.js";
-import { day, addDays, ownRange, cycleRange, activityEvents, buildCycle, renderCycle, addCycles, normaliseLink, externalItems } from "../_config/cycles.js";
+import { day, addDays, ownRange, cycleRange, activityEvents, buildCycle, renderCycle, addCycles, normaliseLink, externalItems, lookup, countIn } from "../_config/cycles.js";
 const MarkdownIt = createRequire("/opt/npm-tools/x.js")("markdown-it");
 let n = 0, ok = 0;
 const check = (name, cond) => { n++; if (cond) ok++; else console.log("FAIL", name); };
@@ -99,7 +99,7 @@ check("missing settings gives a clear message", msg.includes("cycleSettings.js")
 
 
 // ---- items from data (Readwise)
-check("the articles section is in the settings, from data, and opt-in", (s => s && s.data === "readwise" && s.optIn === true)(settings.sections.find((x) => x.key === "articles")));
+check("the articles section is in the settings, from data, and opt-in", (s => s && s.data === "readwise.read" && s.addedData === "readwise.added" && s.optIn === true)(settings.sections.find((x) => x.key === "articles")));
 check("normaliseLink: same page, different spellings", normaliseLink("http://www.Example.com/a/?utm_source=x&ref=y#top") === normaliseLink("https://example.com/a") && normaliseLink("https://example.com/a?id=2&b=1") === normaliseLink("https://example.com/a/?b=1&id=2#x"));
 check("normaliseLink: a different query is a different page, and non-web links are nothing", normaliseLink("https://example.com/a?id=2") !== normaliseLink("https://example.com/a?id=3") && normaliseLink("javascript:alert(1)") === "" && normaliseLink("") === "" && normaliseLink(undefined) === "");
 
@@ -112,8 +112,14 @@ const readwise = [
   { id: "6", title: "Not a web link", url: "javascript:alert(1)", site: "x", readAt: "2026-06-20" },
   { id: "7", title: "No title", url: "https://example.com/seven", site: "", readAt: "2026-06-21" },
 ];
+// articles added to Reader: two inside the cycle (one on each end day), two just outside, one more inside
+const addedRw = [
+  { id: "a1", addedAt: "2026-06-08" }, { id: "a2", addedAt: "2026-07-11" }, { id: "a3", addedAt: "2026-06-07" },
+  { id: "a4", addedAt: "2026-07-12" }, { id: "a5", addedAt: "2026-06-30" },
+];
+const rw = { read: readwise, added: addedRw };
 const withLink = [...all, item("collecting/links/2026-06-20-five.md", "2026-06-20", { title: "Five", bookmarkOf: "https://example.com/five" })];
-const cycleRw = buildCycle({ current: cur, all: withLink, settings, external: { readwise } });
+const cycleRw = buildCycle({ current: cur, all: withLink, settings, external: { readwise: rw } });
 const art = cycleRw.sections.find((x) => x.key === "articles");
 check("articles are the ones read inside the cycle, both ends included", art.items.map((i) => i.title).join("|") === "In range, early|No title|In range, late", art.items.map((i) => i.title));
 check("an article you already have a link post for is not repeated", !art.items.some((i) => i.title === "Already have a link post"));
@@ -128,13 +134,13 @@ check("a plain cycleLinks does not include the opt-in section", !plain.includes(
 const asked = renderCycle(cycleRw, { only: "articles", level: 4 });
 check("only=articles shows them under their own heading, with the site", asked.includes("<h4>Articles</h4>") && asked.includes('<a href="https://example.com/one">In range, early</a> <span class="cycle-links__note">example.com</span>'));
 const listOnly = renderCycle(cycleRw, { only: "articles", headings: "none" });
-check("headings=none gives just the list", !/<h\d|<strong>/.test(listOnly) && listOnly.startsWith('<div class="cycle-links">\n<ul>') && listOnly.includes("No title"));
+check("headings=none gives just the sentence and the list", !/<h\d|<strong>/.test(listOnly) && listOnly.startsWith('<div class="cycle-links">\n<p class="cycle-links__summary">') && renderCycle(cycleRw, { only: "articles", headings: "none", summary: false }).startsWith('<div class="cycle-links">\n<ul>') && listOnly.includes("No title"));
 check("articles and posts can be asked for together", (r => r.includes("An essay") && r.includes("In range, late"))(renderCycle(cycleRw, { only: "writing,articles" })));
 check("article output has no blank lines and escapes titles", !/\n\s*\n/.test(asked) && renderCycle({ sections: [{ key: "articles", title: "Articles", items: [{ title: "A <b>&</b>", url: "https://e.com/?a=1&b=2", note: "x" }] }] }, { only: "articles" }).includes("A &lt;b&gt;&amp;&lt;/b&gt;"));
 
-const viaShortcodeRw = reg.cycleLinks.call({ ctx: { ...ctx, collections: { all: withLink }, readwise } }, { only: "articles", headings: "none", __keywords: true });
+const viaShortcodeRw = reg.cycleLinks.call({ ctx: { ...ctx, collections: { all: withLink }, readwise: rw } }, { only: "articles", headings: "none", __keywords: true });
 check("the shortcode finds the readwise list in the template data", viaShortcodeRw.includes("In range, late") && !viaShortcodeRw.includes("Already have a link post"));
-const viaFilterRw = reg.cycleContent(withLink, { inputPath: cur.inputPath, date: cur.date }, settings, { readwise });
+const viaFilterRw = reg.cycleContent(withLink, { inputPath: cur.inputPath, date: cur.date }, settings, { readwise: rw });
 check("the filter takes the data as a fourth argument", viaFilterRw.sections.find((x) => x.key === "articles").items.length === 3 && reg.cycleContent(withLink, { inputPath: cur.inputPath, date: cur.date }, settings).sections.find((x) => x.key === "articles").items.length === 0);
 
 // ---- podcasts (from Audiobookshelf, see docs/audiobookshelf.md)
@@ -159,7 +165,7 @@ check("a plain cycleLinks does not include podcasts", !renderCycle(cyclePod).inc
 check("podcast output has no blank lines", !/\n\s*\n/.test(podHtml));
 check("an entry with neither a page nor a title is never listed", externalItems({ key: "k", allowNoLink: true }, [{ title: "", url: "", readAt: "2026-06-10" }], [], { from: "2026-06-08", to: "2026-07-11" }).length === 0);
 check("without allowNoLink an entry with no page is still dropped (articles)", externalItems({ key: "k" }, [{ title: "T", url: "", readAt: "2026-06-10" }], [], { from: "2026-06-08", to: "2026-07-11" }).length === 0);
-check("articles and podcasts can be shown together", (r => r.includes("In range, late") && r.includes("Episode two"))(renderCycle(buildCycle({ current: cur, all: withLink, settings, external: { readwise, podcasts } }), { only: "articles,podcasts" })));
+check("articles and podcasts can be shown together", (r => r.includes("In range, late") && r.includes("Episode two"))(renderCycle(buildCycle({ current: cur, all: withLink, settings, external: { readwise: rw, podcasts } }), { only: "articles,podcasts" })));
 
 // ---- grouping episodes of the same show
 const sec = (items, groupFrom) => ({ sections: [{ key: "podcasts", title: "Podcasts", optIn: true, groupFrom, items }] });
@@ -189,6 +195,31 @@ const cycleGroup = buildCycle({ current: cur, all, settings, external: { podcast
 check("the real podcasts section groups by show, from 3", (s => s.groupFrom === 3 && s.items.every((i) => i.group === i.note))(cycleGroup.sections.find((x) => x.key === "podcasts")));
 const realGrouped = renderCycle(cycleGroup, { only: "podcasts", headings: "none" });
 check("three episodes of one show in the real settings are grouped, the others are not", realGrouped.includes('<li><a href="https://unfinished.bz/episodes">Unfinished Business</a>\n<ul>\n<li>Episode one</li>\n<li>Episode three</li>\n<li>Episode two</li>') && realGrouped.includes("<li>No page <span"), realGrouped);
+
+// ---- "n articles added, n read." above the list
+const artSection = (c) => c.sections.find((x) => x.key === "articles");
+check("the counts: added inside the cycle (both ends included) and read inside the cycle", (c => c.added === 3 && c.read === 4)(artSection(cycleRw).counts), JSON.stringify(artSection(cycleRw).counts));
+check("read counts the one you have your own link post for (listed under Mine), but not one with no web address", artSection(cycleRw).items.length === 3 && artSection(cycleRw).counts.read === 4);
+check("the sentence is made by the setting", artSection(cycleRw).summary === "3 articles added, 4 read.", artSection(cycleRw).summary);
+const sumHtml = renderCycle(cycleRw, { only: "articles", headings: "none" });
+check("the sentence is a paragraph above the list", sumHtml.startsWith('<div class="cycle-links">\n<p class="cycle-links__summary">3 articles added, 4 read.</p>\n<ul>'), sumHtml);
+check("with a heading it comes after the heading", renderCycle(cycleRw, { only: "articles", level: 4 }).startsWith('<div class="cycle-links">\n<h4>Articles</h4>\n<p class="cycle-links__summary">'));
+check("summary=false (or the text 'false') leaves it out", !renderCycle(cycleRw, { only: "articles", summary: false }).includes("summary") && !renderCycle(cycleRw, { only: "articles", summary: "false" }).includes("summary"));
+check("a plain cycleLinks still does not show articles or their sentence", !renderCycle(cycleRw).includes("added"));
+check("one is not plural", (c => artSection(c).summary === "1 article added, 1 read.")(buildCycle({ current: cur, all, settings, external: { readwise: { read: [readwise[0]], added: [addedRw[0]] } } })));
+check("nothing added is 0, not blank", (c => artSection(c).summary === "0 articles added, 1 read.")(buildCycle({ current: cur, all, settings, external: { readwise: { read: [readwise[0]], added: [] } } })));
+const noneRead = buildCycle({ current: cur, all, settings, external: { readwise: { read: [], added: [addedRw[0]] } } });
+check("articles added but none read still gives the sentence, with no empty list", (h => h.includes("1 article added, 0 read.") && !h.includes("<ul>"))(renderCycle(noneRead, { only: "articles", headings: "none" })), renderCycle(noneRead, { only: "articles", headings: "none" }));
+check("nothing added and nothing read shows nothing at all", renderCycle(buildCycle({ current: cur, all, settings, external: { readwise: { read: [], added: [] } } }), { only: "articles" }) === "");
+check("with no added list (an old saved copy), it says only how many were read", artSection(buildCycle({ current: cur, all, settings, external: { readwise: { read: readwise, added: null } } })).summary === "4 read.");
+check("with no readwise data at all there is no sentence and no section", renderCycle(buildCycle({ current: cur, all, settings, external: {} }), { only: "articles" }) === "");
+check("the sentence is escaped", renderCycle({ sections: [{ key: "k", title: "K", summary: "5 <b>", counts: { read: 5 }, items: [] }] }, { only: "k" }).includes("5 &lt;b&gt;"));
+check("the sentence does not appear in the flat style", !renderCycle(cycleRw, { only: "articles", style: "flat" }).includes("summary"));
+check("lookup follows a dotted path and tolerates gaps", lookup({ a: { b: [1] } }, "a.b").length === 1 && lookup({}, "a.b") === undefined && lookup({ a: null }, "a.b") === undefined && lookup({ a: 1 }, "a") === 1 && lookup({ a: 1 }, "") !== 1);
+check("countIn uses the date you give it, and ignores rubbish", countIn([{ w: "2026-06-08" }, { w: "2026-07-12" }, {}], (e) => e.w, { from: "2026-06-08", to: "2026-07-11" }) === 1 && countIn(undefined, (e) => e, { from: "a", to: "b" }) === 0);
+check("a section without a summary has no counts", buildCycle({ current: cur, all, settings, external: { podcasts } }).sections.find((x) => x.key === "podcasts").summary === undefined);
+const viaShortcodeSum = reg.cycleLinks.call({ ctx: { ...ctx, collections: { all: withLink }, readwise: rw } }, { only: "articles", headings: "none", __keywords: true });
+check("the shortcode shows the sentence from the template's data", viaShortcodeSum.includes("3 articles added, 4 read."));
 
 console.log(`${ok} of ${n} passed`);
 process.exit(ok === n ? 0 : 1);

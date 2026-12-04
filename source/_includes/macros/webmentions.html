@@ -19,6 +19,11 @@
      aliases     other addresses this page has had, e.g. ["/old/address/"]. Mentions of those count too.
      showContent true / false: show the text of replies and mentions. Default true.
      showEmpty   true / false: show the section even when there are no mentions. Default false.
+     id          the id of the section, so a link can jump to it. Default "webmentions".
+
+   mentionCount(webmentions, page, options) is the short "3 webmentions" link, to the section above. It takes the same
+   options, so the number always matches the section, and shows nothing when there are none. Used by
+   partials/webmention-count.html, which sits next to the date at the top of a post.
 
    Quote the option names, as above, like the other macros here do. #}
 {% macro mentions(all, page, options) %}
@@ -28,7 +33,7 @@
   {% set summary = found | webmentionSummary %}
 
   {% if summary.total or options.showEmpty %}
-    <section class="webmentions" aria-label="{{ heading or 'Webmentions' }}">
+    <section class="webmentions" id="{{ options.id or 'webmentions' }}" aria-label="{{ heading or 'Webmentions' }}">
       {% if heading %}<h2>{{ heading }} ({{ summary.total }})</h2>{% endif %}
 
       {% if summary.total %}
@@ -54,4 +59,10 @@
       {% endif %}
     </section>
   {% endif %}
+{% endmacro %}
+
+{% macro mentionCount(all, page, options) %}
+  {% set options = options or {} %}
+  {% set summary = all | webmentionsFor(page.url, options) | webmentionSummary %}
+  {% if summary.total %}<a class="webmention-count" href="#{{ options.id or 'webmentions' }}">{{ summary.total }} webmention{% if summary.total != 1 %}s{% endif %}</a>{% endif %}
 {% endmacro %}

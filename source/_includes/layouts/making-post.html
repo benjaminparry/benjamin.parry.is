@@ -7,6 +7,7 @@ layout: layouts/base.html
   <p>
     <time class="dt-published" datetime="{{ page.date | isoDate }}">{{ page.date | longDate }}</time>
     in <a href="/making/">Making</a>
+    {% include "partials/webmention-count.html" %}
   </p>
 
   {% if summary %}<p class="p-summary">{{ summary }}</p>{% endif %}
@@ -16,6 +17,8 @@ layout: layouts/base.html
   </div>
 
   {% include "partials/tags.html" %}
+
+  {% include "partials/syndication-links.html" %}
 
   {% from "macros/related.html" import related %}
   {{ related(collections.relatable, page, { "limit": 5, "category": false, "featured": "only", "heading": "More on this topic" }) }}

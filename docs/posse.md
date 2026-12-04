@@ -130,6 +130,21 @@ node scripts/posse.mjs --url https://benjamin.parry.is/writing/2026/11/torn/   #
 
 A first safe test: set `syndicate: [mastodon]` on one new post, deploy, run the preview, check the words, then use **Run workflow**. Open `https://benjamin.parry.is/posse.json` to see what the site is offering.
 
+## Showing the links on a page
+
+Under the tags of a post, with copies on other sites, is a line of links:
+
+```
+Also posted on Mastodon, Bluesky and LinkedIn
+```
+
+It comes from `syndication:` in the post's front matter, so it works for the links this adds and for ones you add by hand. A post with none
+shows nothing. Mastodon, Bluesky and LinkedIn are named, with Mastodon meaning the `instance` in `posse.js`. Any other site is shown by its address.
+
+**To put it somewhere else**, move the one line `{% include "partials/syndication-links.html" %}` in the layout (in `source/_includes/layouts/`). It is
+after `partials/tags.html` in each layout that shows webmentions. The hidden microformat links that webmentions read stay in `partials/h-entry-meta.html`,
+so they keep working wherever the visible ones go. The visible links are `rel="syndication"` only and the paragraph has the class `syndication-links`.
+
 ## Things to know
 
 - **The Action commits to main.** Each sent post adds a `syndication:` line to its file on main. If you work on `hanasaku`, merge main into it now and then (`git merge origin/main`) so you pick those up. A conflict is only possible if you edit the same lines of the same post.

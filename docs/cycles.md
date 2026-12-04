@@ -77,15 +77,17 @@ and shown only when you ask for them, so they can go under a different heading:
 {% cycleLinks only="articles", headings="none" %}
 ```
 
-`headings="none"` gives just the list, with no label. Setup, what counts as "read" and troubleshooting: `docs/readwise.md`.
+`headings="none"` gives just the list, with no label. Above the list is a sentence such as "4 articles added, 6 read." (leave it out with
+`summary=false`). Setup, what counts as "read" and "added", and troubleshooting: `docs/readwise.md`.
 An article you already have a link post for (`bookmarkOf`) is not repeated.
 
 Podcast episodes you finished in your own Audiobookshelf server work the same way (`only="podcasts"`). They come from a file you
 save at home, because Netlify can't reach your server. Setup and the routine: `docs/audiobookshelf.md`.
 
-A section in `cycleSettings.js` can take its items from a list in the data (like `readwise` or `podcasts`) with `data: "readwise"`
-instead of `folder`, and `optIn: true` to be left out unless named in `only`. `dateOf` says which date puts an item in a cycle,
-`groupBy` and `groupFrom` gather items that share a value (a show) once there are enough of them (`docs/audiobookshelf.md`), `dedupe: false` keeps an item even when you have your own link post for the same page, and `allowNoLink: true` lists an item
+A section in `cycleSettings.js` can take its items from a list in the data (like `readwise.read` or `podcasts`) with `data: "readwise.read"`
+instead of `folder` (a dotted name reaches into an object), and `optIn: true` to be left out unless named in `only`. `dateOf` says which date puts an item in a cycle,
+`addedData` is a second list that is counted, not listed, and `summary` makes the sentence above the list from the counts
+(`({ added, read, listed }) => text`). `groupBy` and `groupFrom` gather items that share a value (a show) once there are enough of them (`docs/audiobookshelf.md`), `dedupe: false` keeps an item even when you have your own link post for the same page, and `allowNoLink: true` lists an item
 that has no web page as plain text.
 
 ## Adding another type

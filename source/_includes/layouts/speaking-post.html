@@ -13,6 +13,7 @@ layout: layouts/base.html
     <time class="dt-published" datetime="{{ page.date | isoDate }}">{{ page.date | longDate }}</time>
     in <a href="/speaking/">Speaking</a>
     | {{ typeLabels[entryType] or entryType }}
+    {% include "partials/webmention-count.html" %}
   </p>
 
   {% if summary %}<p class="p-summary">{{ summary }}</p>{% endif %}
@@ -48,6 +49,8 @@ layout: layouts/base.html
   </div>
 
   {% include "partials/tags.html" %}
+
+  {% include "partials/syndication-links.html" %}
 
   {% include "partials/h-entry-meta.html" %}
   {% include "partials/webmentions.html" %}

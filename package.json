@@ -1,6 +1,7 @@
 {
 	"scripts": {
   	"start": "SHOW_DRAFTS=1 node --env-file-if-exists=.env ./node_modules/.bin/eleventy --serve --quiet",
+    "loud": "SHOW_DRAFTS=1 node --env-file-if-exists=.env ./node_modules/.bin/eleventy --serve",
   	"build": "node --env-file-if-exists=.env ./node_modules/.bin/eleventy",
 		"posse": "node scripts/posse.mjs",
 		"readwise": "node scripts/readwise-check.mjs",

@@ -12,6 +12,9 @@ import { safeUrl, hostOf } from "./webmentions.js";
 
 export const LIST_URL = "https://readwise.io/api/v3/list/";
 
+// Where an article can be in Reader. The feed (RSS) is left out: nothing in it is something you chose to add.
+export const LOCATIONS = ["new", "later", "shortlist", "archive"];
+
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // "2026-11-21T09:30:00.123456+00:00" -> "2026-11-21"
@@ -85,6 +88,31 @@ export function readItems(items, options = {}) {
     .sort((a, b) => a.readAt.localeCompare(b.readAt) || a.title.localeCompare(b.title));
 }
 
+// An article you added to Reader, in any place but the feed, reduced to what the "added" count needs.
+// null if it has no date. `saved_at` is when it was added (`created_at` if that is missing). Reader's documentation does
+// not say exactly what either means, so check the first run against what you remember adding (npm run readwise).
+export function toAdded(doc) {
+  const addedAt = dayOf(doc?.saved_at || doc?.created_at);
+  if (!addedAt || !doc?.id) return null;
+  const url = safeUrl(doc.source_url);
+  return {
+    id: String(doc.id),
+    addedAt,
+    url,
+    site: String(doc.site_name ?? "").trim() || hostOf(url),
+    tags: tagNames(doc.tags),
+  };
+}
+
+// Which of the added articles count, oldest first. The privacy rules (tags, websites, onlyTags) apply exactly as they do to
+// articles you read, so an article kept off the site is not counted either. Reading progress does not matter for "added".
+export function addedItems(items, options = {}) {
+  const { minProgress, ...privacy } = options;
+  return (items ?? [])
+    .filter((item) => !leftOutReason(item, privacy))
+    .sort((a, b) => a.addedAt.localeCompare(b.addedAt) || a.id.localeCompare(b.id));
+}
+
 // --- downloading --------------------------------------------------------------------------------
 // Reader allows 20 requests a minute for each token and answers 429 with a Retry-After header when it is
 // exceeded, so a long archive is fetched a page at a time with a pause between pages.
@@ -103,33 +131,51 @@ async function getPage(url, { token, fetchImpl, sleep, retries = 3 }) {
   }
 }
 
-// Every archived article updated after `since` ("2025-01-01"), reduced with toItem. Throws if Readwise says no.
-export async function downloadReads({ token, since, category = "article", maxPages = 100, pauseMs = 3200, fetchImpl = globalThis.fetch, sleep = wait } = {}) {
-  const byId = new Map();
-  let cursor;
-  for (let page = 0; page < maxPages; page++) {
-    const query = new URLSearchParams({ location: "archive", category });
-    if (since) query.set("updatedAfter", new Date(since).toISOString());
-    if (cursor) query.set("pageCursor", cursor);
-    const body = await getPage(`${LIST_URL}?${query}`, { token, fetchImpl, sleep });
-    for (const doc of body.results ?? []) {
-      const item = toItem(doc);
-      if (item) byId.set(item.id, item);
+// Everything updated after `since` ("2025-01-01") in each of `locations`, as { items, added }:
+//   items  the archived articles you have read, reduced with toItem
+//   added  every article you added, wherever it is now, reduced with toAdded
+// An article updated after it was added, so asking for "updated after" the start of a cycle also finds every article added in it.
+// Throws if Readwise says no.
+export async function downloadReader({ token, since, category = "article", locations = LOCATIONS, maxPages = 100, pauseMs = 3200, fetchImpl = globalThis.fetch, sleep = wait } = {}) {
+  const read = new Map();
+  const added = new Map();
+  let requests = 0;
+  for (const location of locations) {
+    let cursor;
+    for (let page = 0; page < maxPages; page++) {
+      if (requests++) await sleep(pauseMs);
+      const query = new URLSearchParams({ location, category });
+      if (since) query.set("updatedAfter", new Date(since).toISOString());
+      if (cursor) query.set("pageCursor", cursor);
+      const body = await getPage(`${LIST_URL}?${query}`, { token, fetchImpl, sleep });
+      for (const doc of body.results ?? []) {
+        if (location === "archive") {
+          const item = toItem(doc);
+          if (item) read.set(item.id, item);
+        }
+        const entry = toAdded(doc);
+        if (entry) added.set(entry.id, entry);
+      }
+      cursor = body.nextPageCursor;
+      if (!cursor) break;
     }
-    cursor = body.nextPageCursor;
-    if (!cursor) break;
-    await sleep(pauseMs);
   }
-  return [...byId.values()];
+  return { items: [...read.values()], added: [...added.values()] };
+}
+
+// Just the archived articles you have read.
+export async function downloadReads(options = {}) {
+  return (await downloadReader({ ...options, locations: ["archive"] })).items;
 }
 
 // --- keeping a copy -----------------------------------------------------------------------------
 const readCache = (file) => {
   try {
     const cache = JSON.parse(readFileSync(file, "utf8"));
-    return { fetchedAt: Number(cache.fetchedAt) || 0, items: Array.isArray(cache.items) ? cache.items : [] };
+    // `added` is null in a copy saved before it was counted, so that copy is replaced rather than trusted
+    return { fetchedAt: Number(cache.fetchedAt) || 0, items: Array.isArray(cache.items) ? cache.items : [], added: Array.isArray(cache.added) ? cache.added : null };
   } catch {
-    return { fetchedAt: 0, items: [] };
+    return { fetchedAt: 0, items: [], added: null };
   }
 };
 
@@ -142,18 +188,21 @@ const writeCache = (file, cache) => {
   }
 };
 
-// The articles you have read. Never throws: if there is no token, or Readwise can't be reached, the last saved copy
-// is used (an empty list if there is none), so a build never fails because of Readwise.
+// The articles you have read and the ones you added, as { read, added }. Never throws: if there is no token, or Readwise
+// can't be reached, the last saved copy is used (empty if there is none), so a build never fails because of Readwise.
+// `added` is null when it is not known (no saved copy has it), so a post says nothing rather than "0 added".
 //
 //   token          your Readwise access token (process.env.READWISE_TOKEN)
 //   since          only articles updated after this date are downloaded: use the date of your first cycle
 //   cacheFile      the last download. Reused for maxAgeMinutes, so `npm start` doesn't call Readwise on every save.
 //   maxAgeMinutes  0 = always download
+//   locations      where to look (LOCATIONS)
 // The remaining options (minProgress, excludeTags, excludeDomains, onlyTags) are described at leftOutReason.
-export async function fetchReads({
+export async function fetchReader({
   token,
   since,
   category = "article",
+  locations = LOCATIONS,
   minProgress = 0,
   excludeTags = [],
   excludeDomains = [],
@@ -166,22 +215,23 @@ export async function fetchReads({
   log = console,
 } = {}) {
   const filter = { minProgress, excludeTags, excludeDomains, onlyTags };
+  const shape = (items, added) => ({ read: readItems(items, filter), added: added ? addedItems(added, filter) : null });
   const cache = readCache(cacheFile);
 
-  if (maxAgeMinutes > 0 && cache.fetchedAt && now() - cache.fetchedAt < maxAgeMinutes * 60_000) return readItems(cache.items, filter);
+  if (maxAgeMinutes > 0 && cache.fetchedAt && cache.added && now() - cache.fetchedAt < maxAgeMinutes * 60_000) return shape(cache.items, cache.added);
 
   if (!token) {
     log.warn("[readwise] READWISE_TOKEN is not set, so the articles you have read are not included.");
-    return readItems(cache.items, filter);
+    return shape(cache.items, cache.added);
   }
 
   try {
-    const items = await downloadReads({ token, since, category, fetchImpl, sleep });
-    writeCache(cacheFile, { fetchedAt: now(), items });
-    log.info?.(`[readwise] fetched ${items.length} archived articles from Readwise`);
-    return readItems(items, filter);
+    const { items, added } = await downloadReader({ token, since, category, locations, fetchImpl, sleep });
+    writeCache(cacheFile, { fetchedAt: now(), items, added });
+    log.info?.(`[readwise] fetched ${items.length} archived articles and ${added.length} added since ${since ?? "the start"} from Readwise`);
+    return shape(items, added);
   } catch (error) {
     log.warn(`[readwise] could not fetch from Readwise (${error.message}); using the last saved copy (${cache.items.length}).`);
-    return readItems(cache.items, filter);
+    return shape(cache.items, cache.added);
   }
 }

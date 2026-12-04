@@ -154,6 +154,22 @@ To set options for a whole folder or one post, use front matter: `webmentionOpti
 
 Each mention shows who sent it, when it was published (or received, if the sender gives no date), a link to the mention, and the text of replies. The section heading has the total, and below it a breakdown ("2 likes, 1 reply").
 
+### The count next to the date
+
+A post that shows webmentions also shows how many, at the end of the line with its date, linking down to them:
+
+```
+21 November 2026 in Collecting | 3 webmentions
+```
+
+It is one line in each layout, `{% include "partials/webmention-count.html" %}`. Move it, for example straight after the `<time>`, to put the count
+somewhere else. It follows the section it links to:
+
+- it shows only where `showWebmentions` is on, and nothing at all when there are none (the `|` goes with it);
+- it uses the same `webmentionOptions`, so the number always matches the heading of the section below;
+- it links to `#webmentions`, the `id` of the section. Change it with `id` in `webmentionOptions` (the count follows);
+- the link has the class `webmention-count`, if you want to style it.
+
 ### Adding another kind of post to Sending
 
 For example reposts or bookmarks (the layout already handles `repostOf` and `bookmarkOf`):
