@@ -18,4 +18,5 @@ syndicate: [mastodon, bluesky, linkedin]
 syndication:
   - https://mastodon.social/@benjaminparry/117722693292949418
   - https://bsky.app/profile/benjamin.parry.is/post/3n3rg4yzipj2q
+  - https://www.linkedin.com/feed/update/urn:li:share:7534535677925953536/
 ---
