@@ -14,7 +14,7 @@ pictures:
   feed:
     src: "/assets/images/collecting/links/2026/12/love-is-a-stranger.jpg"
     alt: "Point of view of a computer monitor with the people sitting illuminated but the glow of the screen."
-syndicate: [mastodon, bluesky, linked]
+syndicate: [mastodon, bluesky, linkedin]
 syndication:
   - https://mastodon.social/@benjaminparry/117722693292949418
   - https://bsky.app/profile/benjamin.parry.is/post/3n3rg4yzipj2q
